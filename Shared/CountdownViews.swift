@@ -104,9 +104,7 @@ private struct DayGridLayer: View {
                 if showsYearLabels && part == .track {
                     drawLabel(forYear: blockIndex + 1, at: CGPoint(x: originX, y: top + cell * CGFloat(rowsPerYear) / 2), context: &context)
                 }
-                // The standard path's citizenship date is the day after the last full year.
-                let isLastBlock = blockIndex == blocks.count - 1
-                for day in 0..<(isLastBlock ? daysInYear + 1 : daysInYear) {
+                for day in 0..<daysInYear {
                     let square = CGRect(
                         x: originX + labels + CGFloat(day / rowsPerYear) * cell,
                         y: top + CGFloat(day % rowsPerYear) * cell,

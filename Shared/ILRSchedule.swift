@@ -12,8 +12,8 @@ struct ILRPath {
         let calendar = Calendar.current
         self.start = calendar.startOfDay(for: start)
         target = calendar.date(byAdding: .year, value: years, to: self.start)!
-        let yearWithILR = calendar.date(byAdding: .year, value: 1, to: target)!
-        // The arrival day counts as the first day, so five years are complete the day before the anniversary.
+        // The first day counts, so both periods are complete the day before the anniversary.
+        let yearWithILR = calendar.date(byAdding: DateComponents(year: 1, day: -1), to: target)!
         let fiveYearsInUK = calendar.date(byAdding: DateComponents(year: 5, day: -1), to: calendar.startOfDay(for: arrival))!
         citizenshipOpens = max(yearWithILR, fiveYearsInUK)
     }
