@@ -7,6 +7,8 @@ enum Palette {
     static let gold = Color(red: 1.00, green: 0.83, blue: 0.50)
     static let peach = Color(red: 1.00, green: 0.62, blue: 0.47)
     static let rose = Color(red: 1.00, green: 0.45, blue: 0.64)
+    static let optimistic = Color(red: 0.47, green: 0.72, blue: 1.00)
+    static let application = Color(red: 0.36, green: 0.93, blue: 0.72)
     static let muted = Color.white.opacity(0.62)
     static let pending = Color.white.opacity(0.13)
 
@@ -66,6 +68,10 @@ private struct DayGridLayer: View {
 
             var done = Path()
             var pending = Path()
+            var optimistic = Path()
+            var application = Path()
+            let optimisticDays = countdown.optimisticDays
+            let applicationDays = countdown.applicationDays
             var today: CGRect?
             var dayIndex = 0
             for (blockIndex, daysInYear) in blocks.enumerated() {
@@ -84,6 +90,10 @@ private struct DayGridLayer: View {
                         done.addRoundedRect(in: square, cornerSize: corner)
                     } else if dayIndex == countdown.daysServed && !countdown.isComplete {
                         today = square
+                    } else if applicationDays.contains(where: { $0.contains(dayIndex) }) {
+                        application.addRoundedRect(in: square, cornerSize: corner)
+                    } else if optimisticDays.contains(dayIndex) {
+                        optimistic.addRoundedRect(in: square, cornerSize: corner)
                     } else {
                         pending.addRoundedRect(in: square, cornerSize: corner)
                     }
@@ -93,6 +103,8 @@ private struct DayGridLayer: View {
 
             guard part == .progress else {
                 context.fill(pending, with: .color(Palette.pending))
+                context.fill(optimistic, with: .color(Palette.optimistic.opacity(0.42)))
+                context.fill(application, with: .color(Palette.application))
                 return
             }
             if !done.isEmpty {
@@ -228,6 +240,55 @@ extension Countdown {
     var currentYearText: String { "\(currentYearShort) days" }
 }
 
+struct PathRows: View {
+    let countdown: Countdown
+    let size: CGFloat
+    var datesOnly = false
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: size * 0.8, verticalSpacing: 2) {
+            row("Standard", path: countdown.schedule.standard, color: .white)
+            if let optimistic = countdown.schedule.optimistic {
+                row("Optimistic", path: optimistic, color: Palette.optimistic)
+            }
+        }
+        .font(.system(size: size, weight: .semibold, design: .rounded))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func row(_ name: String, path: ILRPath, color: Color) -> some View {
+        GridRow {
+            if !datesOnly {
+                Text(name)
+                    .foregroundStyle(color)
+                Text(countdown.remainingShort(until: path.target))
+            }
+            Text("apply \(path.applicationOpens.longDay)")
+                .foregroundStyle(Palette.application)
+            Text("ILR \(path.target.longDay)")
+                .foregroundStyle(color)
+        }
+    }
+}
+
+struct OptimisticRemaining: View {
+    let countdown: Countdown
+    let size: CGFloat
+
+    var body: some View {
+        if let optimistic = countdown.schedule.optimistic {
+            Text("Optimistic \(countdown.remainingShort(until: optimistic.target))")
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Palette.optimistic)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+}
+
 struct SmallCountdownView: View {
     let countdown: Countdown
 
@@ -242,7 +303,10 @@ struct SmallCountdownView: View {
             }
             DayGrid(countdown: countdown)
             if !countdown.isComplete {
-                Eyebrow(text: countdown.currentYearText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Eyebrow(text: countdown.currentYearText)
+                    OptimisticRemaining(countdown: countdown, size: 10)
+                }
             }
         }
         .foregroundStyle(.white)
@@ -268,17 +332,18 @@ struct MediumCountdownView: View {
                         .monospacedDigit()
                         .foregroundStyle(Palette.gold)
                         .widgetAccentable()
-                    Text(countdown.remainingShort)
+                    Text(countdown.remainingShort(until: countdown.schedule.target))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                    OptimisticRemaining(countdown: countdown, size: 11)
                 }
-                Label(countdown.schedule.target.longDay, systemImage: "calendar")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(Palette.muted)
             }
             .frame(width: 136, alignment: .leading)
 
-            DayGrid(countdown: countdown)
+            VStack(alignment: .leading, spacing: 6) {
+                DayGrid(countdown: countdown)
+                PathRows(countdown: countdown, size: 8.5, datesOnly: true)
+            }
         }
         .foregroundStyle(.white)
     }
@@ -305,11 +370,8 @@ struct LargeCountdownView: View {
                     DaysUnit(countdown: countdown, size: 14)
                     TimeLeftToday(countdown: countdown, size: 14)
                 }
-                if !countdown.isComplete {
-                    Text("\(countdown.remainingShort) · \(countdown.schedule.target.longDay)")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                }
+                PathRows(countdown: countdown, size: 10)
+                    .padding(.top, 2)
             }
 
             DayGrid(countdown: countdown, showsYearLabels: true)
