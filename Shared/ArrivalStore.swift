@@ -7,21 +7,23 @@ enum ArrivalStore {
             .appendingPathComponent("Library/Application Support/ILR Countdown/arrival.json")
     }()
 
-    private struct Settings: Codable {
+    struct Settings: Codable {
         let arrival: Date
+        /// Missing in files saved before the optimistic path existed; it then starts on arrival.
+        var optimisticStart: Date?
     }
 
-    static func load() -> Date? {
+    static func load() -> Settings? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(Settings.self, from: data).arrival
+        return try? decoder.decode(Settings.self, from: data)
     }
 
-    static func save(_ arrival: Date) throws {
+    static func save(_ settings: Settings) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(Settings(arrival: arrival)).write(to: fileURL, options: .atomic)
+        try encoder.encode(settings).write(to: fileURL, options: .atomic)
     }
 }

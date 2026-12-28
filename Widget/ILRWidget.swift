@@ -8,7 +8,7 @@ struct CountdownEntry: TimelineEntry {
 }
 
 struct CountdownProvider: TimelineProvider {
-    private var savedSchedule: ILRSchedule? { ArrivalStore.load().map(ILRSchedule.init(arrival:)) }
+    private var savedSchedule: ILRSchedule? { ArrivalStore.load().map { ILRSchedule($0) } }
 
     func placeholder(in context: Context) -> CountdownEntry {
         CountdownEntry(date: .now, schedule: .example)
