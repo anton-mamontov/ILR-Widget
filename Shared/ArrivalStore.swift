@@ -1,5 +1,11 @@
 import Foundation
 
+/// What the medium and large widgets show; chosen in the app.
+enum WidgetView: String, Codable, CaseIterable {
+    case progress
+    case details
+}
+
 enum ArrivalStore {
     static let fileURL: URL = {
         let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
@@ -11,6 +17,10 @@ enum ArrivalStore {
         let arrival: Date
         /// Missing in files saved before the optimistic path existed; it then starts on arrival.
         var optimisticStart: Date?
+        /// Missing means shown.
+        var showsOptimistic: Bool?
+        /// Missing means `.progress`.
+        var view: WidgetView?
     }
 
     static func load() -> Settings? {
