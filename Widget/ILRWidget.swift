@@ -4,30 +4,31 @@ import WidgetKit
 struct CountdownEntry: TimelineEntry {
     let date: Date
     let schedule: ILRSchedule?
+    var view = WidgetView.progress
     var countdown: Countdown? { schedule.map { Countdown(now: date, schedule: $0) } }
 }
 
 struct CountdownProvider: TimelineProvider {
-    private var savedSchedule: ILRSchedule? { ArrivalStore.load().map { ILRSchedule($0) } }
-
     func placeholder(in context: Context) -> CountdownEntry {
         CountdownEntry(date: .now, schedule: .example)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CountdownEntry) -> Void) {
-        let schedule = savedSchedule ?? (context.isPreview ? .example : nil)
-        completion(CountdownEntry(date: .now, schedule: schedule))
+        let settings = ArrivalStore.load()
+        let schedule = settings.map { ILRSchedule($0) } ?? (context.isPreview ? .example : nil)
+        completion(CountdownEntry(date: .now, schedule: schedule, view: settings?.view ?? .progress))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CountdownEntry>) -> Void) {
-        guard let schedule = savedSchedule else {
+        guard let settings = ArrivalStore.load() else {
             completion(Timeline(entries: [CountdownEntry(date: .now, schedule: nil)], policy: .never))
             return
         }
+        let schedule = ILRSchedule(settings)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let midnights = (1...7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-        let entries = ([.now] + midnights).map { CountdownEntry(date: $0, schedule: schedule) }
+        let entries = ([.now] + midnights).map { CountdownEntry(date: $0, schedule: schedule, view: settings.view ?? .progress) }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
@@ -39,8 +40,8 @@ struct ILRCountdownWidgetView: View {
     var body: some View {
         if let countdown = entry.countdown {
             switch family {
-            case .systemMedium: MediumCountdownView(countdown: countdown)
-            case .systemLarge, .systemExtraLarge: LargeCountdownView(countdown: countdown)
+            case .systemMedium: MediumCountdownView(countdown: countdown, view: entry.view)
+            case .systemLarge, .systemExtraLarge: LargeCountdownView(countdown: countdown, view: entry.view)
             default: SmallCountdownView(countdown: countdown)
             }
         } else {
@@ -63,7 +64,7 @@ struct ILRCountdownWidget: Widget {
                 .containerBackground(for: .widget) { Palette.background }
         }
         .configurationDisplayName("ILR Countdown")
-        .description("Days left until Indefinite Leave to Remain.")
+        .description("Days left until Indefinite Leave to Remain and a British passport.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

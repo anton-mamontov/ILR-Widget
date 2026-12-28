@@ -5,11 +5,17 @@ struct ILRPath {
 
     let start: Date
     let target: Date
+    /// The first day to apply for citizenship: a year with ILR and five years since arrival, whichever is later.
+    let citizenshipOpens: Date
 
-    init(start: Date, years: Int) {
+    init(start: Date, years: Int, arrival: Date) {
         let calendar = Calendar.current
         self.start = calendar.startOfDay(for: start)
         target = calendar.date(byAdding: .year, value: years, to: self.start)!
+        let yearWithILR = calendar.date(byAdding: .year, value: 1, to: target)!
+        // The arrival day counts as the first day, so five years are complete the day before the anniversary.
+        let fiveYearsInUK = calendar.date(byAdding: DateComponents(year: 5, day: -1), to: calendar.startOfDay(for: arrival))!
+        citizenshipOpens = max(yearWithILR, fiveYearsInUK)
     }
 
     var applicationOpens: Date {
@@ -20,23 +26,29 @@ struct ILRPath {
 struct ILRSchedule {
     static let qualifyingYears = 5
     static let optimisticYears = 3
+    /// The grid runs past ILR to the standard path's citizenship date.
+    static let gridYears = qualifyingYears + 1
 
     static var example: ILRSchedule {
         ILRSchedule(arrival: Calendar.current.date(byAdding: .month, value: -18, to: .now)!)
     }
 
     let standard: ILRPath
-    /// `nil` when it would not finish before the standard path.
+    /// `nil` when hidden, or when it would not finish before the standard path.
     let optimistic: ILRPath?
 
-    init(arrival: Date, optimisticStart: Date? = nil) {
-        standard = ILRPath(start: arrival, years: Self.qualifyingYears)
-        let path = ILRPath(start: max(optimisticStart ?? arrival, arrival), years: Self.optimisticYears)
-        optimistic = path.target < standard.target ? path : nil
+    init(arrival: Date, optimisticStart: Date? = nil, showsOptimistic: Bool = true) {
+        standard = ILRPath(start: arrival, years: Self.qualifyingYears, arrival: arrival)
+        let path = ILRPath(start: max(optimisticStart ?? arrival, arrival), years: Self.optimisticYears, arrival: arrival)
+        optimistic = showsOptimistic && path.target < standard.target ? path : nil
     }
 
     init(_ settings: ArrivalStore.Settings) {
-        self.init(arrival: settings.arrival, optimisticStart: settings.optimisticStart)
+        self.init(
+            arrival: settings.arrival,
+            optimisticStart: settings.optimisticStart,
+            showsOptimistic: settings.showsOptimistic ?? true
+        )
     }
 
     /// Starting any later, the optimistic path would not finish before the standard one.
@@ -53,7 +65,7 @@ struct ILRSchedule {
     var target: Date { standard.target }
 
     var daysPerYear: [Int] {
-        (0..<Self.qualifyingYears).map { offset in
+        (0..<Self.gridYears).map { offset in
             let calendar = Calendar.current
             let from = calendar.date(byAdding: .year, value: offset, to: start)!
             let to = calendar.date(byAdding: .year, value: offset + 1, to: start)!
@@ -94,14 +106,24 @@ struct Countdown {
         schedule.paths.map { dayIndex(of: $0.applicationOpens)..<dayIndex(of: $0.target) }
     }
 
+    /// From ILR to the first day to apply for citizenship.
+    var passportWaitDays: [Range<Int>] {
+        schedule.paths.map { dayIndex(of: $0.target)..<dayIndex(of: $0.citizenshipOpens) }
+    }
+
+    /// Whether any day ahead belongs only to the standard path, before ILR.
+    var hasPlainDays: Bool {
+        !isComplete && schedule.optimistic.map { !hasReached($0.start) } ?? true
+    }
+
+    var citizenshipDays: [Int] { schedule.paths.map { dayIndex(of: $0.citizenshipOpens) } }
+
     var daysServed: Int {
         max(0, dayIndex(of: today))
     }
 
-    var progress: Double {
-        let total = schedule.target.timeIntervalSince(schedule.start)
-        let elapsed = now.timeIntervalSince(schedule.start)
-        return min(1, max(0, elapsed / total))
+    func progress(from start: Date, to end: Date) -> Double {
+        min(1, max(0, now.timeIntervalSince(start) / end.timeIntervalSince(start)))
     }
 
     var currentYear: (number: Int, daysDone: Int, daysInYear: Int) {
@@ -114,7 +136,7 @@ struct Countdown {
             daysLeftToPlace -= daysInYear
         }
         let last = daysPerYear.last ?? 365
-        return (ILRSchedule.qualifyingYears, last, last)
+        return (daysPerYear.count, last, last)
     }
 
     func remainingShort(until date: Date) -> String {

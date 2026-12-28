@@ -22,10 +22,12 @@ struct ContentView: View {
     @State private var settings = ArrivalStore.load()
     @State private var draft = Date.now
     @State private var optimisticDraft = Date.now
+    @State private var showsOptimisticDraft = true
     @State private var isEditing = false
     @State private var hasPickedArrival = false
     @State private var hasPickedOptimisticStart = false
     @State private var saveError: String?
+    @State private var updatedAt: Date?
 
     private var hasArrival: Bool { settings != nil || hasPickedArrival }
 
@@ -43,16 +45,42 @@ struct ContentView: View {
 
     private func countdown(for settings: ArrivalStore.Settings) -> some View {
         VStack(spacing: 20) {
-            TimelineView(.everyMinute) { context in
-                LargeCountdownView(countdown: Countdown(now: context.date, schedule: ILRSchedule(settings)))
+            Picker("View", selection: Binding(get: { settings.view ?? .progress }, set: show)) {
+                Text("Progress").tag(WidgetView.progress)
+                Text("Details").tag(WidgetView.details)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 344)
+            .help("The medium and large widgets show the same view")
+
+            TimelineView(MidnightSchedule()) { context in
+                LargeCountdownView(countdown: Countdown(now: context.date, schedule: ILRSchedule(settings)), view: settings.view ?? .progress)
                     .padding(18)
                     .frame(width: 344, height: 360)
                     .background(Palette.background)
                     .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
             }
+            .id(updatedAt)
 
-            Button("Change dates") { edit(settings) }
+            HStack(spacing: 12) {
+                Button("Change dates") { edit(settings) }
+                Button("Update", action: update)
+                    .help("Redraw this window and every widget now")
+                if let updatedAt {
+                    Text("Updated at \(updatedAt.formatted(date: .omitted, time: .standard))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let saveError {
+                Text(saveError)
+                    .foregroundStyle(.red)
+                    .frame(width: 344, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Put it on your desktop")
@@ -79,7 +107,7 @@ struct ContentView: View {
                 .foregroundStyle(Palette.glow)
             Text("When did you arrive in the UK?")
                 .font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("The countdown runs five years from this date. Every ILR Countdown widget uses it.")
+            Text("ILR takes five years from this date, and a passport one more. Every ILR Countdown widget uses it.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             DatePicker("Arrival date", selection: $draft, in: ...Date.now, displayedComponents: .date)
@@ -97,7 +125,11 @@ struct ContentView: View {
                 .font(.callout.weight(.medium))
                 .foregroundStyle(hasArrival ? .primary : .secondary)
             Divider()
-            optimisticStartPicker
+            Toggle("Show optimistic path", isOn: $showsOptimisticDraft)
+                .font(.headline)
+            if showsOptimisticDraft {
+                optimisticStartPicker
+            }
             if let saveError {
                 Text(saveError)
                     .foregroundStyle(.red)
@@ -145,13 +177,34 @@ struct ContentView: View {
         draft = settings.arrival
         optimisticDraft = settings.optimisticStart ?? starts.lowerBound
         hasPickedArrival = false
-        hasPickedOptimisticStart = settings.optimisticStart.map { $0 > starts.lowerBound } ?? false
+        hasPickedOptimisticStart = Calendar.current.startOfDay(for: optimisticDraft) > starts.lowerBound
+        showsOptimisticDraft = settings.showsOptimistic ?? true
         saveError = nil
         isEditing = true
     }
 
+    private func update() {
+        settings = ArrivalStore.load() ?? settings
+        updatedAt = .now
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func show(_ view: WidgetView) {
+        guard var edited = settings else { return }
+        edited.view = view
+        store(edited)
+    }
+
     private func save() {
-        let edited = ArrivalStore.Settings(arrival: draft, optimisticStart: optimisticDraft)
+        store(ArrivalStore.Settings(
+            arrival: draft,
+            optimisticStart: optimisticDraft,
+            showsOptimistic: showsOptimisticDraft,
+            view: settings?.view
+        ))
+    }
+
+    private func store(_ edited: ArrivalStore.Settings) {
         do {
             try ArrivalStore.save(edited)
             settings = edited
@@ -159,7 +212,15 @@ struct ContentView: View {
             saveError = nil
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
-            saveError = "Couldn't save the date: \(error.localizedDescription)"
+            saveError = "Couldn't save: \(error.localizedDescription)"
         }
+    }
+}
+
+/// Day counts only change at midnight; the hours and minutes tick by themselves.
+private struct MidnightSchedule: TimelineSchedule {
+    func entries(from startDate: Date, mode: Mode) -> some Sequence<Date> {
+        let calendar = Calendar.current
+        return sequence(first: startDate) { calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0)) }
     }
 }
